@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kenya Financial Inclusion WebGIS — 2024 FinAccess Survey</title>
+<meta name="description" content="Interactive county-level map of formal financial inclusion in Kenya, built from the 2024 FinAccess Household Survey." />
+
+<!-- GIS libraries, loaded from public CDNs -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">47</div>
+    <div class="brand-text">
+      <h1>Kenya Financial Inclusion WebGIS</h1>
+      <p>2024 FinAccess Household Survey · county-level formal inclusion</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <button class="btn" id="btn-table" type="button">Data table</button>
+    <button class="btn btn-ghost" id="btn-context" type="button">National findings</button>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="sidebar" aria-label="Layer controls and county ranking">
+    <section class="panel-section">
+      <h2 class="section-title">Indicator</h2>
+      <div class="metric-list" id="metric-list" role="group" aria-label="Choose map indicator"></div>
+    </section>
+
+    <section class="panel-section search-section">
+      <label class="section-title" for="search">Find a county</label>
+      <input type="search" id="search" placeholder="Search 47 counties…" autocomplete="off" />
+    </section>
+
+    <section class="panel-section ranking-section">
+      <div class="ranking-head">
+        <h2 class="section-title" id="ranking-title">Ranking</h2>
+        <span class="muted" id="ranking-count"></span>
+      </div>
+      <ol class="county-list" id="county-list"></ol>
+    </section>
+
+    <p class="sidebar-note">
+      Click a county on the map or in the list to open its profile. Boundaries from
+      geoBoundaries (public domain); indicators are survey estimates, not provider locations.
+    </p>
+  </aside>
+
+  <div class="map-wrap">
+    <div id="map" role="application" aria-label="Choropleth map of Kenya counties"></div>
+
+    <div class="legend" id="legend" aria-live="polite">
+      <div class="legend-title" id="legend-title">Formal inclusion, 2024 (%)</div>
+      <div class="legend-bar" id="legend-bar"></div>
+      <div class="legend-ticks" id="legend-ticks"></div>
+      <div class="legend-foot" id="legend-foot"></div>
+    </div>
+
+    <div class="map-status" id="map-status" hidden></div>
+
+    <button class="reset-btn" id="btn-reset" type="button" title="Zoom back to Kenya">Reset view</button>
+
+    <aside class="detail" id="detail" hidden aria-live="polite">
+      <button class="detail-close" id="detail-close" type="button" aria-label="Close county profile">×</button>
+      <p class="eyebrow" id="detail-code"></p>
+      <h2 id="detail-name"></h2>
+      <div class="detail-hero">
+        <span class="hero-value" id="detail-value"></span>
+        <span class="hero-label" id="detail-label"></span>
+      </div>
+      <div class="stat-grid" id="detail-stats"></div>
+      <div class="compare" id="detail-compare"></div>
+      <p class="detail-note" id="detail-note"></p>
+    </aside>
+  </div>
+</main>
+
+<!-- Data table modal -->
+<div class="modal" id="modal-table" hidden>
+  <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="table-title">
+    <div class="modal-head">
+      <div>
+        <h2 id="table-title">County data table</h2>
+        <p class="muted">47 counties · 2024 FinAccess Household Survey</p>
+      </div>
+      <div class="modal-head-actions">
+        <button class="btn" id="btn-csv" type="button">Download CSV</button>
+        <button class="btn btn-ghost modal-close" type="button" data-close>Close</button>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table id="data-table">
+        <thead>
+          <tr>
+            <th data-key="code" class="num">Code</th>
+            <th data-key="name">County</th>
+            <th data-key="f2024" class="num">Formal inclusion 2024 (%)</th>
+            <th data-key="f2021" class="num">Formal inclusion 2021 (%)</th>
+            <th data-key="change" class="num">Change (pp)</th>
+            <th data-key="households" class="num">Survey households</th>
+            <th data-key="clusters" class="num">Clusters</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- National findings modal -->
+<div class="modal" id="modal-context" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="context-title">
+    <div class="modal-head">
+      <div>
+        <h2 id="context-title">National findings at a glance</h2>
+        <p class="muted">Kenya, adults 18+ · 2021 vs 2024</p>
+      </div>
+      <button class="btn btn-ghost modal-close" type="button" data-close>Close</button>
+    </div>
+    <div class="chart-shell">
+      <canvas id="context-chart" height="240"></canvas>
+    </div>
+    <ul class="finding-list">
+      <li><strong>84.8%</strong> of Kenyan adults were formally included in 2024, up from 83.7% in 2021.</li>
+      <li>Complete exclusion fell to <strong>9.9%</strong> from 11.6%; informal-only access rose to 5.2%.</li>
+      <li>Daily mobile-money use more than doubled, from 23.6% to <strong>52.6%</strong>.</li>
+      <li>Borrowers who completely defaulted rose to 16.6% (from 10.7%); 18.3% of adults were financially healthy.</li>
+      <li>Inclusion among persons with disabilities was <strong>77.9%</strong>, against 84.8% overall.</li>
+      <li>Counties described as most included: Kiambu, Nairobi, Kirinyaga, Nyeri, Isiolo, Mandera. Most excluded: Turkana, West Pokot, Elgeyo-Marakwet, Trans Nzoia, Migori, Narok.</li>
+    </ul>
+    <p class="source-note">
+      Source: Central Bank of Kenya, Kenya National Bureau of Statistics and FSD Kenya (2024),
+      <em>2024 FinAccess Household Survey</em>. County values from Table 2.2; sample structure from Appendix 4.
+    </p>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="data/finaccess.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
