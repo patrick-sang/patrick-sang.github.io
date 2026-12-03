@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Nairobi Boda Boda WebGIS — Fuel vs Electric (2023)</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+
+<style>
+  :root{
+    --bg:#0a0f16;
+    --panel:rgba(13,20,30,.86);
+    --panel-solid:#0d141e;
+    --line:rgba(255,255,255,.09);
+    --text:#e6edf6;
+    --muted:#8fa3bb;
+    --baseline:#f59e0b;
+    --control:#38bdf8;
+    --electric:#22c55e;
+    --accent:#7dd3fc;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:var(--bg);color:var(--text);
+    font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    overflow:hidden;
+  }
+  #map{position:absolute;inset:0;background:#0a0f16;z-index:1}
+  .leaflet-container{background:#0a0f16;font-family:inherit}
+  .leaflet-control-attribution{
+    background:rgba(10,15,22,.72)!important;color:#7c8ea6!important;font-size:10.5px!important;
+    padding:2px 6px!important;backdrop-filter:blur(6px);
+  }
+  .leaflet-control-attribution a{color:#9fb6cf!important}
+
+  /* ---------- top bar ---------- */
+  .topbar{
+    position:absolute;top:0;left:0;right:0;height:64px;z-index:1000;
+    display:flex;align-items:center;justify-content:space-between;gap:16px;
+    padding:0 18px;pointer-events:none;
+  }
+  .brand{display:flex;align-items:center;gap:12px;pointer-events:auto}
+  .brand .mark{
+    width:38px;height:38px;border-radius:12px;flex:0 0 auto;display:grid;place-items:center;
+    background:linear-gradient(145deg,#132131,#0b121b);
+    border:1px solid rgba(125,211,252,.35);
+    box-shadow:0 0 0 4px rgba(125,211,252,.06),0 8px 22px rgba(0,0,0,.5);
+  }
+  .brand .mark svg{width:20px;height:20px;stroke:#7dd3fc;fill:none;stroke-width:1.7}
+  .brand h1{font-size:15px;margin:0;letter-spacing:.2px;font-weight:650}
+  .brand p{margin:1px 0 0;font-size:11.5px;color:var(--muted)}
+  .topbar-actions{display:flex;gap:8px;pointer-events:auto}
+  button,input,select{font-family:inherit}
+  .ghost{
+    background:rgba(15,23,34,.85);border:1px solid var(--line);color:var(--text);
+    padding:8px 13px;border-radius:10px;font-size:12.5px;cursor:pointer;
+    backdrop-filter:blur(10px);transition:.15s ease;display:inline-flex;align-items:center;gap:7px;
+  }
+  .ghost:hover{border-color:rgba(125,211,252,.45);background:rgba(22,34,49,.95)}
+  .ghost svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8}
+
+  /* ---------- side panel ---------- */
+  #panel{
+    position:absolute;top:72px;left:14px;bottom:14px;width:352px;z-index:1000;
+    display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding-right:4px;
+    transition:transform .28s cubic-bezier(.4,0,.2,1),opacity .2s;
+    scrollbar-width:thin;scrollbar-color:#243448 transparent;
+  }
+  #panel::-webkit-scrollbar{width:7px}
+  #panel::-webkit-scrollbar-thumb{background:#243448;border-radius:8px}
+  #panel.hidden{transform:translateX(-380px);opacity:0;pointer-events:none}
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:13px 14px;backdrop-filter:blur(14px);box-shadow:0 10px 26px rgba(0,0,0,.28);
+  }
+  .card h2{
+    font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);
+    margin:0 0 10px;font-weight:600;
+  }
+
+  .grp{display:flex;align-items:center;gap:9px;padding:6px 7px;border-radius:9px;cursor:pointer;transition:.12s}
+  .grp:hover{background:rgba(255,255,255,.04)}
+  .grp input{accent-color:#7dd3fc;width:14px;height:14px;cursor:pointer;margin:0}
+  .swatch{width:9px;height:9px;border-radius:3px;flex:0 0 auto;box-shadow:0 0 8px currentColor}
+  .grp .name{flex:1;font-size:12.5px}
+  .grp .cnt{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .grp.off .name,.grp.off .cnt{opacity:.42}
+
+  .ctl{margin-bottom:12px}
+  .ctl:last-child{margin-bottom:0}
+  .ctl-top{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:5px}
+  .ctl-top b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+  input[type=range]{
+    -webkit-appearance:none;width:100%;height:4px;border-radius:4px;
+    background:#22303f;outline:none;cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+    background:#7dd3fc;border:2px solid #0a0f16;box-shadow:0 0 0 1px #7dd3fc55;cursor:grab;
+  }
+  input[type=range]::-moz-range-thumb{
+    width:12px;height:12px;border-radius:50%;background:#7dd3fc;border:2px solid #0a0f16;cursor:grab;
+  }
+
+  .lyr{display:flex;align-items:center;gap:9px;padding:5px 6px;border-radius:8px;cursor:pointer;font-size:12.5px}
+  .lyr:hover{background:rgba(255,255,255,.04)}
+  .lyr .pill{
+    width:26px;height:15px;border-radius:20px;background:#243448;position:relative;flex:0 0 auto;transition:.18s;
+  }
+  .lyr .pill::after{
+    content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;
+    background:#6b7f96;transition:.18s;
+  }
+  .lyr.on .pill{background:rgba(125,211,252,.28)}
+  .lyr.on .pill::after{left:13px;background:#7dd3fc}
+  .lyr input{display:none}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .stat{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05);border-radius:10px;padding:8px 9px}
+  .stat .v{font-size:16px;font-weight:650;letter-spacing:-.2px;font-variant-numeric:tabular-nums}
+  .stat .k{font-size:10px;color:var(--muted);margin-top:1px;letter-spacing:.03em}
+  .stat .v small{font-size:10px;color:var(--muted);font-weight:500;margin-left:2px}
+
+  .note{font-size:11.5px;color:var(--muted);line-height:1.5}
+  .note b{color:#cbd8e8}
+  .note code{color:#a7c7e7;background:rgba(255,255,255,.06);padding:1px 4px;border-radius:4px;font-size:10.5px}
+  .status{margin-top:9px;padding-top:9px;border-top:1px solid var(--line);font-size:11px;line-height:1.75;color:#c2d2e4}
+
+  /* ---------- map furniture ---------- */
+  #legend{
+    position:absolute;right:14px;bottom:40px;z-index:1000;
+    background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:10px 12px;backdrop-filter:blur(12px);font-size:11px;min-width:168px;
+    box-shadow:0 10px 26px rgba(0,0,0,.3);
+  }
+  #legend .t{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);margin-bottom:7px}
+  #legend{max-height:calc(100vh - 96px);overflow:auto;scrollbar-width:thin}
+  .legHead{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;user-select:none}
+  .legHead .t{margin:0!important}
+  .legHead .chev{color:var(--muted);font-size:9px;transition:transform .2s}
+  #legend.collapsed .legHead .chev{transform:rotate(-90deg)}
+  #legend.collapsed #legendBody{display:none}
+  #legend .row{display:flex;align-items:center;gap:7px;margin-top:4px}
+  #legend .bar{height:7px;border-radius:4px;margin-top:8px;
+    background:linear-gradient(90deg,#1e3a8a,#0ea5e9,#22c55e,#facc15,#f97316,#ef4444)}
+  #legend   .ends{display:flex;justify-content:space-between;color:var(--muted);font-size:9.5px;margin-top:3px}
+  .src{font-size:8.8px;color:#63809c;margin-top:9px;padding-top:8px;border-top:1px solid var(--line);line-height:1.45;max-width:200px}
+  #scLegendRows .row{margin-top:3px}
+  #scLegendRows .swatch{width:11px;height:11px;border-radius:2px}
+
+  #coords{
+    position:absolute;left:14px;bottom:14px;z-index:1000;font-size:11px;color:var(--muted);
+    background:rgba(10,15,22,.72);border:1px solid var(--line);border-radius:8px;padding:5px 9px;
+    backdrop-filter:blur(8px);font-variant-numeric:tabular-nums;
+  }
+
+  #panelToggle{
+    position:absolute;top:14px;left:14px;z-index:1200;display:none;
+    width:40px;height:40px;border-radius:11px;background:var(--panel-solid);
+    border:1px solid var(--line);color:var(--text);cursor:pointer;font-size:16px;
+  }
+  #toast{
+    position:absolute;left:50%;bottom:26px;transform:translate(-50%,26px);z-index:2000;
+    background:rgba(16,26,38,.96);border:1px solid rgba(125,211,252,.35);color:var(--text);
+    padding:9px 16px;border-radius:10px;font-size:12.5px;opacity:0;pointer-events:none;
+    transition:.25s;box-shadow:0 12px 30px rgba(0,0,0,.5);max-width:70vw;text-align:center;
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  .place-label{
+    background:none;border:none;box-shadow:none;font-size:10px;font-weight:600;
+    color:#dce9f7;text-shadow:0 1px 3px #000,0 0 8px #000;letter-spacing:.03em;white-space:nowrap;
+  }
+  .place-label::before{display:none}
+
+  .leaflet-control-zoom a{
+    background:rgba(15,23,34,.92)!important;color:#dbe7f5!important;
+    border-color:var(--line)!important;backdrop-filter:blur(8px);
+  }
+  .leaflet-control-zoom a:hover{background:rgba(28,42,58,.95)!important}
+  .leaflet-bar{border:none!important;box-shadow:0 8px 22px rgba(0,0,0,.35)!important}
+  .leaflet-bar a:first-child{border-radius:9px 9px 0 0!important}
+  .leaflet-bar a:last-child{border-radius:0 0 9px 9px!important}
+  .leaflet-popup-content-wrapper{
+    background:#111b26;color:var(--text);border:1px solid var(--line);border-radius:11px;
+    box-shadow:0 14px 34px rgba(0,0,0,.55);
+  }
+  .leaflet-popup-tip{background:#111b26;border:1px solid var(--line)}
+  .leaflet-popup-content{margin:11px 13px;font-size:12px;line-height:1.55}
+  .pop-t{font-weight:650;margin-bottom:5px;font-size:12.5px}
+  .pop-r{display:flex;justify-content:space-between;gap:16px;color:var(--muted)}
+  .pop-r b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+  .leaflet-tooltip{
+    background:rgba(13,20,30,.94);border:1px solid var(--line);color:var(--text);
+    border-radius:7px;font-size:11px;padding:3px 7px;box-shadow:none;
+  }
+  .leaflet-tooltip-top::before{border-top-color:rgba(13,20,30,.94)}
+
+  .chartbox{position:relative;height:132px;width:100%}
+  .chartbox canvas{position:absolute;inset:0;width:100%!important;height:100%!important}
+
+  @media (max-width:860px){
+    #panel{top:64px;left:8px;width:min(88vw,340px);bottom:8px;z-index:1050}
+    #legend{z-index:1000}
+    #panelToggle{display:block}
+    .brand p{display:none}
+    .brand h1{font-size:13px}
+    .topbar-actions .ghost span{display:none}
+    .topbar-actions .ghost{width:40px;height:38px;justify-content:center;padding:0}
+    #legend{bottom:34px;font-size:10px;min-width:0;padding:8px 9px}
+  }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<button id="panelToggle" title="Toggle panel">☰</button>
+
+<header class="topbar">
+  <div class="brand" style="margin-left:44px">
+    <div class="mark">
+      <svg viewBox="0 0 24 24"><circle cx="5.5" cy="17.5" r="3.2"/><circle cx="18.5" cy="17.5" r="3.2"/><path d="M6 17.5h5l3-6h4"/><path d="M9 6h3l2 5.5"/></svg>
+    </div>
+    <div>
+      <h1>Nairobi Boda Boda WebGIS</h1>
+      <p>Fuel vs electric motorcycle operations · trip-level GPS · 2023</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <label class="ghost" title="Load the trip CSV files (baseline / control / treatment)">
+      <svg viewBox="0 0 24 24"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+      <span>Import trips</span>
+      <input type="file" id="fileInput" accept=".csv,text/csv" multiple hidden />
+    </label>
+    <button class="ghost" id="btnReset" title="Rebuild the demo dataset">
+      <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+      <span>Reset</span>
+    </button>
+  </div>
+</header>
+
+<aside id="panel">
+  <section class="card">
+    <h2>Operator groups</h2>
+    <div id="groupFilters"></div>
+  </section>
+
+  <section class="card">
+    <h2>Filters</h2>
+    <div class="ctl">
+      <div class="ctl-top"><span>Start hour</span><b id="hourMinVal">00:00</b></div>
+      <input type="range" id="hourMin" min="0" max="23" value="0" step="1" />
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><span>End hour</span><b id="hourMaxVal">23:00</b></div>
+      <input type="range" id="hourMax" min="0" max="23" value="23" step="1" />
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><span>Max trip distance</span><b id="distVal">60 km</b></div>
+      <input type="range" id="distMax" min="1" max="60" value="60" step="1" />
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Map layers</h2>
+    <div id="layerToggles"></div>
+  </section>
+
+  <section class="card">
+    <h2>Filtered summary</h2>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section class="card">
+    <h2>Trips by hour of day</h2>
+    <div class="chartbox"><canvas id="chartHour"></canvas></div>
+  </section>
+
+  <section class="card">
+    <h2>Trip distance mix</h2>
+    <div class="chartbox"><canvas id="chartDist"></canvas></div>
+  </section>
+
+  <section class="card note">
+    <b>Data.</b> The map runs on a demo trip set generated to the documented CSV schema
+    (<code>start_lat</code>, <code>start_lon</code>, <code>distance_km</code>, <code>duration_min</code>,
+    <code>avg_moving_speed_kmh</code>, <code>start_time</code> …). Import the real
+    <code>*trip-data.csv</code> files to map actual rides — group is detected from the file name
+    (<em>baseline</em>, <em>control</em>, <em>treatment/electric</em>).
+    <div class="status" id="dataStatus"></div>
+  </section>
+</aside>
+
+<div id="legend">
+  <div class="legHead" id="legToggle"><span class="t">Map legend</span><span class="chev">▾</span></div>
+  <div id="legendBody">
+  <div class="t">Sub-county · trips / km²</div>
+  <div id="scLegendRows"></div>
+  <div class="t" style="margin-top:10px;padding-top:9px;border-top:1px solid var(--line)">Trip density (heat)</div>
+  <div class="bar"></div>
+  <div class="ends"><span>low</span><span>high</span></div>
+  <div class="row" style="margin-top:9px"><span class="swatch" style="color:#f59e0b;background:#f59e0b"></span>Baseline fuel</div>
+  <div class="row"><span class="swatch" style="color:#38bdf8;background:#38bdf8"></span>Transition fuel</div>
+  <div class="row"><span class="swatch" style="color:#22c55e;background:#22c55e"></span>Transition electric</div>
+  <div class="src">Boundaries: geoBoundaries KEN ADM2 (IEBC / OCHA), CC BY 3.0 IGO</div>
+  </div>
+</div>
+
+<div id="coords">—</div>
+<div id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+
+<script>
+/* ============================================================
+   Nairobi Boda Boda WebGIS
+   Leaflet + leaflet.heat + markercluster + Chart.js + PapaParse
+   ============================================================ */
+
+/* ---------- seeded RNG so the demo set is stable ---------- */
+let _seed = 20231210;
+function seed(s){ _seed = s >>> 0; }
+function rand(){
+  _seed = (_seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(_seed ^ (_seed >>> 15), 1 | _seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+function gauss(){ return (rand()+rand()+rand()+rand()+rand()+rand()-3)/1.15; }
+function pick(arr){ return arr[Math.floor(rand()*arr.length)]; }
+function between(a,b){ return a + rand()*(b-a); }
+function haversine(a,b){
+  const R=6371, toRad=Math.PI/180;
+  const dLat=(b[0]-a[0])*toRad, dLon=(b[1]-a[1])*toRad;
+  const s=Math.sin(dLat/2)**2 + Math.cos(a[0]*toRad)*Math.cos(b[0]*toRad)*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(s));
+}
+function dateRange(a,b){
+  const out=[]; const d=new Date(a+'T00:00:00Z'); const end=new Date(b+'T00:00:00Z');
+  while(d<=end){ out.push(d.toISOString().slice(0,10)); d.setUTCDate(d.getUTCDate()+1); }
+  return out;
+}
+
+/* ---------- Nairobi demand geography (boda boda demand nodes) ---------- */
+const HOTSPOTS = [
+  {n:'CBD · Archives',      lat:-1.2833, lon:36.8167, w:14},
+  {n:'Gikomba',             lat:-1.2833, lon:36.8333, w:9},
+  {n:'Kenyatta Market',     lat:-1.3086, lon:36.8060, w:7},
+  {n:'Kibera',              lat:-1.3133, lon:36.7833, w:8},
+  {n:'Kawangware',          lat:-1.2740, lon:36.7480, w:6},
+  {n:'Kangemi',             lat:-1.2667, lon:36.7500, w:5},
+  {n:'Westlands',           lat:-1.2650, lon:36.8050, w:10},
+  {n:'Parklands',           lat:-1.2620, lon:36.8180, w:5},
+  {n:'Eastleigh',           lat:-1.2700, lon:36.8500, w:7},
+  {n:'Mathare',             lat:-1.2600, lon:36.8600, w:5},
+  {n:'Kasarani',            lat:-1.2260, lon:36.8960, w:6},
+  {n:'Roysambu',            lat:-1.2200, lon:36.8880, w:4},
+  {n:'Embakasi',            lat:-1.3200, lon:36.8900, w:6},
+  {n:'Donholm',             lat:-1.2900, lon:36.8800, w:5},
+  {n:'Umoja',               lat:-1.2760, lon:36.9000, w:5},
+  {n:'Kayole',              lat:-1.2900, lon:36.9200, w:5},
+  {n:'Buruburu',            lat:-1.2930, lon:36.8720, w:3},
+  {n:'South B',             lat:-1.3100, lon:36.8300, w:4},
+  {n:'Langata',             lat:-1.3400, lon:36.8000, w:3},
+  {n:'Karen',               lat:-1.3400, lon:36.7100, w:2},
+  {n:'Ruaka',               lat:-1.2110, lon:36.7790, w:4},
+  {n:'Juja Road',           lat:-1.2530, lon:36.8400, w:4},
+  {n:'Industrial Area',     lat:-1.3000, lon:36.8500, w:4},
+  {n:'Kilimani',            lat:-1.2900, lon:36.7850, w:5},
+  {n:'Lavington',           lat:-1.2760, lon:36.7700, w:3},
+  {n:'Ngong Road',          lat:-1.3000, lon:36.7700, w:4},
+  {n:'Thika Rd · Garden City', lat:-1.2340, lon:36.8730, w:4},
+  {n:'JKIA',                lat:-1.3190, lon:36.9270, w:3},
+  {n:'Kikuyu',              lat:-1.2500, lon:36.6800, w:2},
+  {n:'Syokimau',            lat:-1.3630, lon:36.9260, w:2}
+];
+const HOUR_WEIGHTS=[2,1.4,1,1,1.4,3,7,14,16,12,9,10,12,11,10,11,14,17,14,10,7,5,3,2];
+
+function pickHotspot(){
+  let total=0; for(const h of HOTSPOTS) total+=h.w;
+  let r=rand()*total;
+  for(const h of HOTSPOTS){ r-=h.w; if(r<=0) return h; }
+  return HOTSPOTS[0];
+}
+function pickHour(){
+  let total=0; for(const w of HOUR_WEIGHTS) total+=w;
+  let r=rand()*total;
+  for(let i=0;i<24;i++){ r-=HOUR_WEIGHTS[i]; if(r<=0) return i; }
+  return 12;
+}
+
+/* ---------- group definitions (from the dataset guide) ---------- */
+const GROUPS = {
+  baseline: {
+    label:'Baseline fuel (ICE)', short:'Baseline fuel', color:'#f59e0b',
+    startDate:'2023-11-13', endDate:'2023-11-26', riders:118, realTrips:68325,
+    sample:6000, kind:'fuel', costPerKm:5.2
+  },
+  control: {
+    label:'Transition fuel control', short:'Transition fuel', color:'#38bdf8',
+    startDate:'2023-12-10', endDate:'2023-12-21', riders:108, realTrips:54087,
+    sample:4800, kind:'fuel', costPerKm:5.4
+  },
+  electric: {
+    label:'Transition electric', short:'Electric', color:'#22c55e',
+    startDate:'2023-12-10', endDate:'2023-12-21', riders:9, realTrips:3655,
+    sample:1500, kind:'electric', costPerKm:2.9
+  }
+};
+
+/* ---------- Nairobi sub-counties (geoBoundaries KEN ADM2 — IEBC / OCHA, CC BY 3.0 IGO) ---------- */
+const SUBCOUNTIES = {"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Dagoretti","area_km2":24.63},"geometry":{"type":"Polygon","coordinates":[[[36.71854,-1.26081],[36.71586,-1.25842],[36.7026,-1.25578],[36.70068,-1.25982],[36.69637,-1.2576],[36.69394,-1.2579],[36.69493,-1.2594],[36.69335,-1.26164],[36.69657,-1.266],[36.69318,-1.26633],[36.69436,-1.26819],[36.6901,-1.26943],[36.69103,-1.2734],[36.68766,-1.2725],[36.68929,-1.27926],[36.68634,-1.2823],[36.68081,-1.2962],[36.67829,-1.29794],[36.6846,-1.29816],[36.68714,-1.29387],[36.69751,-1.29668],[36.70653,-1.30267],[36.70848,-1.29511],[36.72342,-1.30082],[36.72696,-1.29422],[36.73256,-1.2934],[36.73637,-1.29443],[36.737,-1.298],[36.73027,-1.29962],[36.7312,-1.30594],[36.74743,-1.30109],[36.7603,-1.29616],[36.75622,-1.29507],[36.75284,-1.29091],[36.74708,-1.28912],[36.73694,-1.28208],[36.73341,-1.2729],[36.71854,-1.26081]]]}},{"type":"Feature","properties":{"name":"Embakasi Central","area_km2":8.34},"geometry":{"type":"Polygon","coordinates":[[[36.93617,-1.25759],[36.93359,-1.25059],[36.91368,-1.2564],[36.90835,-1.25833],[36.89754,-1.26935],[36.90208,-1.27948],[36.90599,-1.27737],[36.91214,-1.28853],[36.91476,-1.28823],[36.91477,-1.2851],[36.91792,-1.28084],[36.91772,-1.27638],[36.9206,-1.27466],[36.9206,-1.26987],[36.92457,-1.26774],[36.92552,-1.26497],[36.93801,-1.26309],[36.93617,-1.25759]]]}},{"type":"Feature","properties":{"name":"Embakasi East","area_km2":85.84},"geometry":{"type":"Polygon","coordinates":[[[36.90208,-1.27948],[36.8921,-1.28898],[36.88573,-1.29238],[36.88864,-1.30421],[36.89929,-1.3214],[36.88135,-1.33374],[36.90722,-1.35991],[36.93392,-1.33638],[36.96041,-1.34602],[36.96577,-1.35179],[36.98357,-1.31245],[36.97384,-1.28722],[36.99025,-1.28084],[36.97996,-1.26634],[36.96748,-1.25837],[36.93617,-1.25759],[36.93801,-1.26309],[36.92552,-1.26497],[36.92457,-1.26774],[36.9206,-1.26987],[36.9206,-1.27466],[36.91772,-1.27638],[36.91792,-1.28084],[36.91477,-1.2851],[36.91476,-1.28823],[36.91214,-1.28853],[36.90599,-1.27737],[36.90208,-1.27948]]]}},{"type":"Feature","properties":{"name":"Embakasi North","area_km2":5.48},"geometry":{"type":"Polygon","coordinates":[[[36.89995,-1.25394],[36.90195,-1.25302],[36.90403,-1.24902],[36.91682,-1.24049],[36.92556,-1.24032],[36.93017,-1.23761],[36.92562,-1.23914],[36.9228,-1.23753],[36.91868,-1.2385],[36.91128,-1.2353],[36.90355,-1.23622],[36.90158,-1.23927],[36.8957,-1.24147],[36.89232,-1.24739],[36.89278,-1.25016],[36.88935,-1.25204],[36.88493,-1.24609],[36.87731,-1.24651],[36.87826,-1.25992],[36.88839,-1.25829],[36.89995,-1.25394]]]}},{"type":"Feature","properties":{"name":"Embakasi South","area_km2":17.71},"geometry":{"type":"Polygon","coordinates":[[[36.88864,-1.30421],[36.87273,-1.31089],[36.86738,-1.30985],[36.86047,-1.31441],[36.85594,-1.31388],[36.85226,-1.31382],[36.84755,-1.31669],[36.84025,-1.31853],[36.88225,-1.34724],[36.89232,-1.35857],[36.89491,-1.35653],[36.90742,-1.37033],[36.91351,-1.37084],[36.90565,-1.36183],[36.90722,-1.35991],[36.88135,-1.33374],[36.89929,-1.3214],[36.88864,-1.30421]]]}},{"type":"Feature","properties":{"name":"Embakasi West","area_km2":9.68},"geometry":{"type":"Polygon","coordinates":[[[36.91368,-1.2564],[36.90905,-1.25464],[36.90205,-1.25518],[36.89995,-1.25394],[36.88839,-1.25829],[36.87826,-1.25992],[36.87841,-1.26306],[36.8771,-1.26557],[36.8744,-1.26683],[36.87126,-1.27593],[36.8679,-1.27962],[36.86452,-1.28084],[36.86664,-1.28501],[36.87392,-1.27868],[36.8755,-1.28129],[36.87768,-1.27948],[36.8805,-1.27968],[36.87869,-1.27576],[36.88165,-1.27463],[36.88573,-1.29238],[36.8921,-1.28898],[36.90208,-1.27948],[36.89754,-1.26935],[36.90835,-1.25833],[36.91368,-1.2564]]]}},{"type":"Feature","properties":{"name":"Kamukunji","area_km2":8.83},"geometry":{"type":"Polygon","coordinates":[[[36.87826,-1.25992],[36.86897,-1.25899],[36.85843,-1.26323],[36.84305,-1.26502],[36.84575,-1.27782],[36.84377,-1.27789],[36.84361,-1.28052],[36.83816,-1.28262],[36.83901,-1.28416],[36.83155,-1.28342],[36.83956,-1.2866],[36.84019,-1.28956],[36.85042,-1.29193],[36.85163,-1.2877],[36.86452,-1.28084],[36.8679,-1.27962],[36.87126,-1.27593],[36.8744,-1.26683],[36.8771,-1.26557],[36.87841,-1.26306],[36.87826,-1.25992]]]}},{"type":"Feature","properties":{"name":"Kasarani","area_km2":136.93},"geometry":{"type":"Polygon","coordinates":[[[36.93617,-1.25759],[36.96748,-1.25837],[36.97996,-1.26634],[36.99025,-1.28084],[36.99481,-1.27906],[37.00194,-1.29835],[37.02596,-1.28951],[37.07573,-1.30104],[37.07548,-1.29817],[37.07239,-1.29723],[37.0724,-1.29269],[37.07593,-1.28877],[37.07718,-1.28169],[37.08257,-1.28237],[37.08386,-1.27767],[37.08647,-1.2752],[37.09675,-1.27105],[37.10081,-1.27265],[37.10206,-1.26857],[37.10367,-1.26302],[37.10176,-1.25908],[37.08624,-1.24627],[37.09488,-1.2424],[37.08815,-1.23117],[37.08029,-1.23488],[37.06271,-1.2027],[37.0573,-1.20653],[37.05369,-1.20412],[37.03777,-1.21035],[37.03336,-1.21371],[37.03016,-1.21844],[37.02301,-1.22159],[37.022,-1.22463],[37.017,-1.22493],[37.01344,-1.22762],[37.01274,-1.23252],[37.0108,-1.234],[37.00376,-1.23389],[36.99498,-1.23014],[36.99125,-1.22262],[36.98674,-1.22117],[36.97769,-1.22227],[36.96949,-1.22666],[36.96117,-1.22523],[36.95705,-1.22701],[36.95314,-1.22424],[36.94899,-1.22465],[36.93762,-1.21917],[36.93118,-1.21995],[36.9207,-1.21425],[36.91552,-1.2101],[36.91243,-1.20505],[36.89593,-1.21192],[36.87196,-1.23223],[36.86921,-1.23603],[36.87446,-1.23822],[36.8762,-1.23644],[36.88078,-1.23678],[36.88573,-1.23427],[36.89368,-1.23539],[36.89706,-1.232],[36.90207,-1.23258],[36.90487,-1.23115],[36.91128,-1.2353],[36.91868,-1.2385],[36.9228,-1.23753],[36.92562,-1.23914],[36.93017,-1.23761],[36.92556,-1.24032],[36.91682,-1.24049],[36.90403,-1.24902],[36.90195,-1.25302],[36.89995,-1.25394],[36.90205,-1.25518],[36.90905,-1.25464],[36.91368,-1.2564],[36.93359,-1.25059],[36.93617,-1.25759]]]}},{"type":"Feature","properties":{"name":"Kibra","area_km2":12.37},"geometry":{"type":"Polygon","coordinates":[[[36.74743,-1.30109],[36.74761,-1.30601],[36.7527,-1.30468],[36.75546,-1.30923],[36.76659,-1.30785],[36.76822,-1.31125],[36.77067,-1.31023],[36.77254,-1.31392],[36.77708,-1.31383],[36.77837,-1.31509],[36.78842,-1.31209],[36.7942,-1.31746],[36.79884,-1.31633],[36.79993,-1.31477],[36.79491,-1.31259],[36.79436,-1.30778],[36.80342,-1.31277],[36.806,-1.30638],[36.81467,-1.3029],[36.82099,-1.30295],[36.82276,-1.30137],[36.82215,-1.29751],[36.82329,-1.29718],[36.81968,-1.29058],[36.79233,-1.29719],[36.77095,-1.29786],[36.7603,-1.29616],[36.74743,-1.30109]]]}},{"type":"Feature","properties":{"name":"Kilimani","area_km2":29.54},"geometry":{"type":"Polygon","coordinates":[[[36.7603,-1.29616],[36.77095,-1.29786],[36.79233,-1.29719],[36.81968,-1.29058],[36.81181,-1.27208],[36.8073,-1.26897],[36.79868,-1.25911],[36.77891,-1.25625],[36.76742,-1.25825],[36.76382,-1.26037],[36.75328,-1.26163],[36.76147,-1.26772],[36.75789,-1.26847],[36.75706,-1.27109],[36.74534,-1.27234],[36.73862,-1.27554],[36.73341,-1.2729],[36.73694,-1.28208],[36.74708,-1.28912],[36.75284,-1.29091],[36.75622,-1.29507],[36.7603,-1.29616]]]}},{"type":"Feature","properties":{"name":"Langata","area_km2":211.46},"geometry":{"type":"Polygon","coordinates":[[[36.67829,-1.29794],[36.67431,-1.30475],[36.67022,-1.30358],[36.66599,-1.31217],[36.66348,-1.31729],[36.67279,-1.32191],[36.66907,-1.3236],[36.67486,-1.32784],[36.67889,-1.32598],[36.68255,-1.33495],[36.68488,-1.33483],[36.68938,-1.3471],[36.6928,-1.35065],[36.70219,-1.34948],[36.72609,-1.37091],[36.74153,-1.37944],[36.74416,-1.37861],[36.74886,-1.38223],[36.76022,-1.38223],[36.76433,-1.38344],[36.76754,-1.38628],[36.7726,-1.38651],[36.78015,-1.38412],[36.78269,-1.38677],[36.78663,-1.38491],[36.78987,-1.38535],[36.79373,-1.38295],[36.79535,-1.38357],[36.79572,-1.38577],[36.80045,-1.38511],[36.80284,-1.38634],[36.8049,-1.38437],[36.80558,-1.38684],[36.80846,-1.38571],[36.80914,-1.38335],[36.81175,-1.38407],[36.81468,-1.37986],[36.8191,-1.37892],[36.81996,-1.38103],[36.82883,-1.38545],[36.83648,-1.38629],[36.83684,-1.38468],[36.83936,-1.38589],[36.84347,-1.38438],[36.84477,-1.38896],[36.84955,-1.39414],[36.85726,-1.39663],[36.86363,-1.40166],[36.86968,-1.40123],[36.86987,-1.40384],[36.87153,-1.40524],[36.88171,-1.40369],[36.89488,-1.4092],[36.89437,-1.41102],[36.89018,-1.41051],[36.88986,-1.41225],[36.93136,-1.43046],[36.94257,-1.43052],[36.95007,-1.43555],[36.95557,-1.4349],[36.95752,-1.43985],[36.96078,-1.44215],[36.96208,-1.43643],[36.95952,-1.43514],[36.95483,-1.42616],[36.94789,-1.4215],[36.94539,-1.40747],[36.94257,-1.40208],[36.93628,-1.39674],[36.93127,-1.39608],[36.92775,-1.39187],[36.92272,-1.39202],[36.92105,-1.38453],[36.91351,-1.37084],[36.90742,-1.37033],[36.89491,-1.35653],[36.89232,-1.35857],[36.88225,-1.34724],[36.84025,-1.31853],[36.83034,-1.31195],[36.82329,-1.29718],[36.82215,-1.29751],[36.82276,-1.30137],[36.82099,-1.30295],[36.81467,-1.3029],[36.806,-1.30638],[36.80342,-1.31277],[36.79436,-1.30778],[36.79491,-1.31259],[36.79993,-1.31477],[36.79884,-1.31633],[36.7942,-1.31746],[36.78842,-1.31209],[36.77837,-1.31509],[36.77708,-1.31383],[36.77254,-1.31392],[36.77067,-1.31023],[36.76822,-1.31125],[36.76659,-1.30785],[36.75546,-1.30923],[36.7527,-1.30468],[36.74761,-1.30601],[36.74743,-1.30109],[36.7312,-1.30594],[36.73027,-1.29962],[36.737,-1.298],[36.73637,-1.29443],[36.73256,-1.2934],[36.72696,-1.29422],[36.72342,-1.30082],[36.70848,-1.29511],[36.70653,-1.30267],[36.69751,-1.29668],[36.68714,-1.29387],[36.6846,-1.29816],[36.67829,-1.29794]]]}},{"type":"Feature","properties":{"name":"Makadara","area_km2":12.05},"geometry":{"type":"Polygon","coordinates":[[[36.88573,-1.29238],[36.88165,-1.27463],[36.87869,-1.27576],[36.8805,-1.27968],[36.87768,-1.27948],[36.8755,-1.28129],[36.87392,-1.27868],[36.86664,-1.28501],[36.86452,-1.28084],[36.85163,-1.2877],[36.85042,-1.29193],[36.84019,-1.28956],[36.83766,-1.28951],[36.84473,-1.29915],[36.856,-1.29829],[36.86054,-1.30815],[36.85594,-1.31388],[36.86047,-1.31441],[36.86738,-1.30985],[36.87273,-1.31089],[36.88864,-1.30421],[36.88573,-1.29238]]]}},{"type":"Feature","properties":{"name":"Mathare","area_km2":2.99},"geometry":{"type":"Polygon","coordinates":[[[36.87731,-1.24651],[36.87575,-1.24971],[36.86389,-1.25506],[36.85895,-1.26046],[36.85576,-1.26059],[36.85066,-1.25636],[36.84182,-1.25796],[36.83708,-1.26189],[36.8419,-1.262],[36.84305,-1.26502],[36.85843,-1.26323],[36.86897,-1.25899],[36.87826,-1.25992],[36.87731,-1.24651]]]}},{"type":"Feature","properties":{"name":"Roysambu","area_km2":48.08},"geometry":{"type":"Polygon","coordinates":[[[36.89747,-1.15821],[36.89355,-1.16685],[36.888,-1.17135],[36.89431,-1.18061],[36.89603,-1.18399],[36.89501,-1.18549],[36.89842,-1.19037],[36.89051,-1.1907],[36.88578,-1.19348],[36.87363,-1.19381],[36.86321,-1.18792],[36.8595,-1.20057],[36.85577,-1.19925],[36.85109,-1.20051],[36.84925,-1.21132],[36.83914,-1.20701],[36.83723,-1.20837],[36.83411,-1.20777],[36.83025,-1.20381],[36.83404,-1.21248],[36.83448,-1.2179],[36.84223,-1.2297],[36.84369,-1.24128],[36.84612,-1.24545],[36.84182,-1.25796],[36.85066,-1.25636],[36.85751,-1.25135],[36.86606,-1.24194],[36.86921,-1.23603],[36.87196,-1.23223],[36.89593,-1.21192],[36.91243,-1.20505],[36.94164,-1.1733],[36.93895,-1.17013],[36.9334,-1.16738],[36.927,-1.1665],[36.91908,-1.15987],[36.89747,-1.15821]]]}},{"type":"Feature","properties":{"name":"Ruaraka","area_km2":7.23},"geometry":{"type":"Polygon","coordinates":[[[36.91128,-1.2353],[36.90487,-1.23115],[36.90207,-1.23258],[36.89706,-1.232],[36.89368,-1.23539],[36.88573,-1.23427],[36.88078,-1.23678],[36.8762,-1.23644],[36.87446,-1.23822],[36.86921,-1.23603],[36.86606,-1.24194],[36.85751,-1.25135],[36.85066,-1.25636],[36.85576,-1.26059],[36.85895,-1.26046],[36.86389,-1.25506],[36.87575,-1.24971],[36.87731,-1.24651],[36.88493,-1.24609],[36.88935,-1.25204],[36.89278,-1.25016],[36.89232,-1.24739],[36.8957,-1.24147],[36.90158,-1.23927],[36.90355,-1.23622],[36.91128,-1.2353]]]}},{"type":"Feature","properties":{"name":"Starehe","area_km2":16.9},"geometry":{"type":"Polygon","coordinates":[[[36.85594,-1.31388],[36.86054,-1.30815],[36.856,-1.29829],[36.84473,-1.29915],[36.83766,-1.28951],[36.84019,-1.28956],[36.83956,-1.2866],[36.83155,-1.28342],[36.83901,-1.28416],[36.83816,-1.28262],[36.84361,-1.28052],[36.84377,-1.27789],[36.84575,-1.27782],[36.84305,-1.26502],[36.8419,-1.262],[36.83708,-1.26189],[36.8317,-1.26487],[36.8152,-1.26707],[36.81181,-1.27208],[36.81968,-1.29058],[36.82329,-1.29718],[36.83034,-1.31195],[36.84025,-1.31853],[36.84755,-1.31669],[36.85226,-1.31382],[36.85594,-1.31388]]]}},{"type":"Feature","properties":{"name":"Westlands","area_km2":72.72},"geometry":{"type":"Polygon","coordinates":[[[36.73341,-1.2729],[36.73862,-1.27554],[36.74534,-1.27234],[36.75706,-1.27109],[36.75789,-1.26847],[36.76147,-1.26772],[36.75328,-1.26163],[36.76382,-1.26037],[36.76742,-1.25825],[36.77891,-1.25625],[36.79868,-1.25911],[36.8073,-1.26897],[36.81181,-1.27208],[36.8152,-1.26707],[36.8317,-1.26487],[36.83708,-1.26189],[36.84182,-1.25796],[36.84612,-1.24545],[36.84369,-1.24128],[36.84223,-1.2297],[36.83448,-1.2179],[36.83404,-1.21248],[36.7987,-1.19291],[36.79091,-1.18905],[36.78413,-1.20202],[36.78964,-1.2064],[36.78376,-1.21254],[36.7783,-1.22434],[36.7716,-1.22098],[36.76989,-1.22387],[36.7565,-1.21678],[36.75534,-1.21857],[36.7467,-1.23468],[36.72866,-1.2324],[36.72728,-1.24322],[36.72545,-1.24402],[36.72552,-1.24829],[36.71854,-1.26081],[36.73341,-1.2729]]]}}]}
+
+const SC_RAMP = ['#123252','#12657c','#238a72','#6fa64c','#d9bb45'];
+const scLayers = {};
+
+const SC_INDEX = (SUBCOUNTIES ? SUBCOUNTIES.features : []).map(f=>{
+  const polys = f.geometry.type==='Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const poly of polys) for(const p of poly[0]){
+    if(p[0]<x0)x0=p[0]; if(p[0]>x1)x1=p[0];
+    if(p[1]<y0)y0=p[1]; if(p[1]>y1)y1=p[1];
+  }
+  return { name:f.properties.name, area:f.properties.area_km2, polys, bbox:[x0,y0,x1,y1] };
+});
+
+function pointInRing(lon, lat, ring){
+  let inside = false;
+  for(let i=0, j=ring.length-1; i<ring.length; j=i++){
+    const xi=ring[i][0], yi=ring[i][1], xj=ring[j][0], yj=ring[j][1];
+    if(((yi>lat)!==(yj>lat)) && (lon < (xj-xi)*(lat-yi)/(yj-yi)+xi)) inside = !inside;
+  }
+  return inside;
+}
+
+function subcountyOf(lat, lon){
+  for(const s of SC_INDEX){
+    if(lon<s.bbox[0] || lon>s.bbox[2] || lat<s.bbox[1] || lat>s.bbox[3]) continue;
+    for(const poly of s.polys){
+      if(pointInRing(lon, lat, poly[0]) && !poly.slice(1).some(h=>pointInRing(lon, lat, h))) return s.name;
+    }
+  }
+  return 'Outside Nairobi';
+}
+
+function labelTrips(trips){
+  for(const t of trips) t.sc = subcountyOf(t.o[0], t.o[1]);
+  return trips;
+}
+
+/* ---------- demo trip generation (schema-accurate) ---------- */
+function generateGroup(key){
+  const g = GROUPS[key];
+  const days = dateRange(g.startDate, g.endDate);
+  const trips = [];
+  for(let i=0;i<g.sample;i++){
+    const o = pickHotspot();
+    let d = pickHotspot(), dist = 0;
+    for(let attempt=0; attempt<3; attempt++){
+      dist = haversine([o.lat,o.lon],[d.lat,d.lon]) * between(0.85,1.35);
+      if(dist <= 26) break;
+      d = pickHotspot();
+    }
+    dist = Math.max(0.4, Math.min(dist, 26));
+    const hour = pickHour();
+    const sLat = o.lat + gauss()*0.0035;
+    const sLon = o.lon + gauss()*0.0035;
+    const eLat = d.lat + gauss()*0.0035;
+    const eLon = d.lon + gauss()*0.0035;
+
+    // moving speed: electric slightly steadier, peaks depress speed
+    const peak = (hour>=7&&hour<=9)||(hour>=17&&hour<=19) ? -3.2 : 0;
+    const base = g.kind==='electric' ? 19.5 : 21.0;
+    const moving = Math.max(6, base + peak + gauss()*3.4);
+    const duration = dist/moving*60 + Math.max(0.3, gauss()*1.6);
+    const idle = Math.max(0, duration*between(0.08,0.26));
+    const maxSpeed = moving * between(1.35,1.95);
+
+    const cost = dist * g.costPerKm * between(0.86,1.16);
+
+    trips.push({
+      group:key,
+      rider: 'BK-' + String(1 + Math.floor(rand()*g.riders)).padStart(3,'0'),
+      date: days[Math.floor(rand()*days.length)],
+      hour, 
+      dist: +dist.toFixed(2),
+      dur: +duration.toFixed(1),
+      idle: +idle.toFixed(1),
+      moving: +moving.toFixed(1),
+      maxSpd: +maxSpeed.toFixed(1),
+      cost: +cost.toFixed(1),
+      energy: g.kind==='electric' ? +(dist/0.055/1000).toFixed(2) : +(dist/38).toFixed(2),
+      o:[sLat,sLon], d:[eLat,eLon],
+      origin:o.n
+    });
+  }
+  return trips;
+}
+
+let DATA = { baseline:[], control:[], electric:[] };
+let usingDemo = true;
+
+function buildDemo(){
+  seed(20231210);
+  DATA = { baseline:generateGroup('baseline'), control:generateGroup('control'), electric:generateGroup('electric') };
+  Object.keys(DATA).forEach(k=>labelTrips(DATA[k]));
+  Object.keys(GROUPS).forEach(k=>{ GROUPS[k].isDemo = true; });
+  usingDemo = true;
+}
+
+/* ============================================================
+   MAP
+   ============================================================ */
+const map = L.map('map', {
+  center:[-1.287, 36.835],
+  zoom:12,
+  zoomControl:false,
+  preferCanvas:true,
+  attributionControl:true
+});
+
+L.control.zoom({position:'bottomright'}).addTo(map);
+
+const ESRI_ATTR = 'Tiles &copy; <a href="https://www.esri.com">Esri</a>';
+const BASEMAPS = {
+  dark: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{
+    maxZoom:16, attribution: ESRI_ATTR
+  }),
+  streets: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }),
+  light: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',{
+    maxZoom:16, attribution: ESRI_ATTR
+  }),
+  satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{
+    maxZoom:18, attribution:'Imagery &copy; Esri, Maxar, Earthstar Geographics'
+  })
+};
+BASEMAPS.dark.addTo(map);
+
+const heatLayer = L.heatLayer([], {
+  radius:22, blur:20, maxZoom:15,
+  minOpacity:0.28, max:1,
+  gradient:{0.05:'#0b2a5b', 0.25:'#1565c0', 0.45:'#0ea5e9', 0.62:'#22c55e', 0.8:'#facc15', 0.93:'#f97316', 1:'#ef4444'}
+});
+
+/* sub-county choropleth pane sits above tiles, below heat and flows */
+map.createPane('subcounties').style.zIndex = 320;
+
+const subcountyLayer = L.geoJSON(SUBCOUNTIES, {
+  pane:'subcounties',
+  style:()=>({ color:'#7dd3fc', weight:1, opacity:0.5, fillColor:'#123b63', fillOpacity:0.3 }),
+  onEachFeature:(f, layer)=>{
+    scLayers[f.properties.name] = layer;
+    layer.bindTooltip('', {sticky:true});
+    layer.on('mouseover', ()=>{ layer.setStyle({weight:2, opacity:1, color:'#e6f6ff'}); });
+    layer.on('mouseout', ()=>{ layer.setStyle({weight:0.8, opacity:0.45, color:'#8fd8f5'}); });
+  }
+});
+
+const flowPane = map.createPane('flows');
+flowPane.style.zIndex = 350;
+flowPane.style.pointerEvents = 'none';
+
+const flowLayer = L.layerGroup().addTo(map);
+const gridLayer = L.layerGroup();
+const labelLayer = L.layerGroup().addTo(map);
+
+const clusterOpts = {
+  showCoverageOnHover:false, maxClusterRadius:44, chunkedLoading:true,
+  spiderfyOnMaxZoom:false, disableClusteringAtZoom:16, removeOutsideVisibleBounds:true
+};
+const originLayer = L.markerClusterGroup(clusterOpts);
+const destLayer = L.markerClusterGroup(clusterOpts);
+
+/* place labels */
+HOTSPOTS.forEach(h=>{
+  L.marker([h.lat,h.lon], {
+    icon: L.divIcon({className:'place-label', html:h.n, iconSize:[1,1], iconAnchor:[0,0]}),
+    interactive:false, keyboard:false
+  }).addTo(labelLayer);
+});
+
+/* ---------- line curvature helper ---------- */
+function curvedLine(a, b, bend){
+  const mid = [(a[0]+b[0])/2, (a[1]+b[1])/2];
+  const dLat = b[0]-a[0], dLon = b[1]-a[1];
+  const ctrl = [mid[0] + dLon*bend*0.35, mid[1] - dLat*bend*0.35];
+  const pts = [];
+  for(let t=0; t<=1.0001; t+=1/14){
+    const u=1-t;
+    pts.push([
+      u*u*a[0] + 2*u*t*ctrl[0] + t*t*b[0],
+      u*u*a[1] + 2*u*t*ctrl[1] + t*t*b[1]
+    ]);
+  }
+  return pts;
+}
+
+/* ============================================================
+   STATE + FILTERS
+   ============================================================ */
+const state = {
+  groups:{ baseline:true, control:true, electric:true },
+  hourMin:0, hourMax:23, distMax:60,
+  layers:{ heat:false, subcounties:true, flows:false, origins:false, dests:false, grid:false, labels:true }
+};
+
+let filteredTrips = [];
+const charts = {};
+
+function computeFiltered(){
+  const out = [];
+  for(const key in DATA){
+    if(!state.groups[key]) continue;
+    for(const t of DATA[key]){
+      if(t.hour < state.hourMin || t.hour > state.hourMax) continue;
+      if(t.dist > state.distMax) continue;
+      out.push(t);
+    }
+  }
+  filteredTrips = out;
+}
+
+/* ============================================================
+   RENDER MAP LAYERS
+   ============================================================ */
+let heatMax = 1;
+function renderLayers(){
+  const trips = filteredTrips;
+
+  /* heat + grid aggregation */
+  const heatPts = new Array(trips.length);
+  const grid = new Map();
+  const CELL = 0.006;
+  for(let i=0;i<trips.length;i++){
+    const t = trips[i];
+    heatPts[i] = [t.o[0], t.o[1], 0.55];
+    const cx = Math.floor(t.o[0]/CELL), cy = Math.floor(t.o[1]/CELL);
+    const k = cx+'|'+cy;
+    grid.set(k, (grid.get(k)||0)+1);
+  }
+  let maxCell = 1;
+  grid.forEach(v=>{ if(v>maxCell) maxCell=v; });
+  heatMax = maxCell;
+
+  heatLayer.setLatLngs(heatPts);
+  heatLayer.setOptions({ max: Math.max(3, maxCell*0.55) });
+
+  if(state.layers.heat){
+    if(!map.hasLayer(heatLayer)){ heatLayer.addTo(map); }
+  } else if(map.hasLayer(heatLayer)){
+    map.removeLayer(heatLayer);
+  }
+
+  /* grid rectangles */
+  gridLayer.clearLayers();
+  if(state.layers.grid && trips.length){
+    grid.forEach((count, k)=>{
+      const [cx,cy] = k.split('|').map(Number);
+      const t = Math.pow(count/maxCell, 0.55);
+      const color = densityColor(t);
+      L.rectangle(
+        [[cx*CELL, cy*CELL], [(cx+1)*CELL, (cy+1)*CELL]],
+        { color:'transparent', weight:0, fillColor:color, fillOpacity:0.5, pane:'overlayPane' }
+      ).bindTooltip(count.toLocaleString()+' trip starts', {sticky:true}).addTo(gridLayer);
+    });
+    gridLayer.addTo(map);
+  } else if(map.hasLayer(gridLayer)){
+    map.removeLayer(gridLayer);
+  }
+
+  /* sub-county ride density */
+  const scCounts = {};
+  for(const t of trips){ if(t.sc) scCounts[t.sc] = (scCounts[t.sc]||0) + 1; }
+  const scVals = SC_INDEX.map(s=>{
+    const count = scCounts[s.name] || 0;
+    return { name:s.name, area:s.area, count, density: count/s.area };
+  });
+  const maxDensity = scVals.reduce((m,v)=>Math.max(m,v.density), 0);
+  const scBreaks = quantileBreaks(scVals.map(v=>v.density), 5);
+  scVals.forEach(v=>{
+    const layer = scLayers[v.name];
+    if(!layer) return;
+    const cls = v.count ? classOf(v.density, scBreaks) : -1;
+    layer.setStyle({
+      fillColor: cls < 0 ? '#1b2735' : SC_RAMP[cls],
+      fillOpacity: cls < 0 ? 0.3 : 0.18 + cls*0.085,
+      color:'#8fd8f5', weight:0.8, opacity:0.45
+    });
+    const share = trips.length ? v.count/trips.length*100 : 0;
+    layer.setTooltipContent('<b>'+v.name+'</b><br>'+fmt(v.count)+' trip starts · '+share.toFixed(1)+'% of shown'
+      +'<br>'+v.density.toFixed(1)+' per km² · '+v.area.toFixed(1)+' km²');
+  });
+  renderScLegend(scBreaks, maxDensity);
+
+  if(state.layers.subcounties){
+    if(!map.hasLayer(subcountyLayer)) subcountyLayer.addTo(map);
+  } else if(map.hasLayer(subcountyLayer)){
+    map.removeLayer(subcountyLayer);
+  }
+
+  /* origins / destinations */
+  originLayer.clearLayers();
+  destLayer.clearLayers();
+  if(state.layers.origins || state.layers.dests){
+    const step = Math.max(1, Math.ceil(trips.length / 12000));
+    for(let i=0;i<trips.length;i+=step){
+      const t = trips[i];
+      const g = GROUPS[t.group];
+      if(state.layers.origins){
+        originLayer.addLayer(L.circleMarker(t.o, {
+          radius:2.6, color:g.color, weight:0, fillColor:g.color, fillOpacity:0.8
+        }).bindPopup(popupHTML(t,'Origin')));
+      }
+      if(state.layers.dests){
+        destLayer.addLayer(L.circleMarker(t.d, {
+          radius:2.6, color:g.color, weight:0, fillColor:g.color, fillOpacity:0.8
+        }).bindPopup(popupHTML(t,'Destination')));
+      }
+    }
+    if(state.layers.origins && !map.hasLayer(originLayer)) map.addLayer(originLayer);
+    if(!state.layers.origins && map.hasLayer(originLayer)) map.removeLayer(originLayer);
+    if(state.layers.dests && !map.hasLayer(destLayer)) map.addLayer(destLayer);
+    if(!state.layers.dests && map.hasLayer(destLayer)) map.removeLayer(destLayer);
+  } else {
+    if(map.hasLayer(originLayer)) map.removeLayer(originLayer);
+    if(map.hasLayer(destLayer)) map.removeLayer(destLayer);
+  }
+
+  /* flows */
+  flowLayer.clearLayers();
+  if(state.layers.flows && trips.length){
+    const maxLines = 650;
+    const step = Math.max(1, Math.ceil(trips.length/maxLines));
+    for(let i=0;i<trips.length;i+=step){
+      const t = trips[i];
+      L.polyline(curvedLine(t.o, t.d, (rand()-0.5)*1.6), {
+        pane:'flows', color:GROUPS[t.group].color, weight:1, opacity:0.22, interactive:false
+      }).addTo(flowLayer);
+    }
+  }
+
+  /* labels */
+  if(state.layers.labels && !map.hasLayer(labelLayer)) map.addLayer(labelLayer);
+  if(!state.layers.labels && map.hasLayer(labelLayer)) map.removeLayer(labelLayer);
+
+  document.getElementById('legend').style.opacity = state.layers.heat ? 1 : .45;
+}
+
+function quantileBreaks(vals, n){
+  const a = vals.slice().sort((x,y)=>x-y);
+  const out = [];
+  for(let i=1;i<n;i++){
+    let v = a[Math.min(a.length-1, Math.floor(a.length*i/n))];
+    if(out.length && v <= out[out.length-1]) v = out[out.length-1] + 1e-6;
+    out.push(v);
+  }
+  return out;
+}
+function classOf(v, breaks){
+  for(let i=0;i<breaks.length;i++){ if(v <= breaks[i]) return i; }
+  return breaks.length;
+}
+function densityColor(t){
+  const stops = [
+    [0.00,'#0b3d91'],[0.25,'#0ea5e9'],[0.45,'#22c55e'],
+    [0.65,'#facc15'],[0.85,'#f97316'],[1,'#ef4444']
+  ];
+  for(let i=1;i<stops.length;i++){
+    if(t<=stops[i][0]){
+      const [p0,c0]=stops[i-1], [p1,c1]=stops[i];
+      return mixHex(c0,c1,(t-p0)/(p1-p0));
+    }
+  }
+  return stops[stops.length-1][1];
+}
+function mixHex(a,b,t){
+  const pa=parseInt(a.slice(1),16), pb=parseInt(b.slice(1),16);
+  const r=Math.round(((pa>>16)&255)*(1-t)+((pb>>16)&255)*t);
+  const g=Math.round(((pa>>8)&255)*(1-t)+((pb>>8)&255)*t);
+  const bl=Math.round((pa&255)*(1-t)+(pb&255)*t);
+  return '#'+((1<<24)+(r<<16)+(g<<8)+bl).toString(16).slice(1);
+}
+
+function popupHTML(t, which){
+  const g = GROUPS[t.group];
+  return '<div class="pop-t" style="color:'+g.color+'">'+g.short+' · '+which+'</div>'
+    + row('Rider', t.rider)
+    + row('Date', t.date + ' · ' + String(t.hour).padStart(2,'0')+':00')
+    + row('Distance', t.dist.toFixed(1)+' km')
+    + row('Duration', t.dur.toFixed(0)+' min')
+    + row('Avg moving speed', t.moving.toFixed(1)+' km/h')
+    + row('Max speed', t.maxSpd.toFixed(0)+' km/h')
+    + (t.sc ? row('Sub-county', t.sc) : '')
+    + (t.cost!=null ? row('Est. cost', 'KES '+t.cost.toFixed(0)) : '')
+    + (t.origin ? row('Demand node', t.origin) : '');
+  function row(k,v){ return '<div class="pop-r"><span>'+k+'</span><b>'+v+'</b></div>'; }
+}
+
+/* ============================================================
+   STATS
+   ============================================================ */
+function renderStats(){
+  const f = filteredTrips;
+  const n = f.length;
+  const el = document.getElementById('stats');
+  if(!n){
+    el.innerHTML = '<div class="stat" style="grid-column:1/-1"><div class="v">0</div><div class="k">No trips match these filters</div></div>';
+    return;
+  }
+  let dist=0, dur=0, mov=0, mx=0, cost=0, costN=0, km=0;
+  const riders = new Set();
+  for(const t of f){
+    dist+=t.dist; dur+=t.dur; mov+=t.moving; mx+=t.maxSpd; km+=t.dist; riders.add(t.group+'|'+t.rider);
+    if(t.cost!=null){ cost+=t.cost; costN++; }
+  }
+  const kpi = [
+    ['Trips', fmt(n)],
+    ['Riders', fmt(riders.size)],
+    ['Total km', fmt(Math.round(km))],
+    ['Avg distance', (dist/n).toFixed(1), 'km'],
+    ['Avg duration', (dur/n).toFixed(0), 'min'],
+    ['Avg moving speed', (mov/n).toFixed(1), 'km/h'],
+    ['Avg max speed', (mx/n).toFixed(0), 'km/h'],
+    ['Cost / trip', costN ? 'KES '+(cost/costN).toFixed(0) : '—']
+  ];
+  el.innerHTML = kpi.map(([k,v,u])=>
+    '<div class="stat"><div class="v">'+v+(u?'<small>'+u+'</small>':'')+'</div><div class="k">'+k+'</div></div>'
+  ).join('');
+}
+function fmt(n){ return n.toLocaleString('en-US'); }
+function fmtDensity(v){ return v >= 10 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1); }
+
+function renderScLegend(breaks, max){
+  const el = document.getElementById('scLegendRows');
+  if(!el) return;
+  const rows = ['<div class="row"><span class="swatch" style="background:#1b2735;color:#1b2735"></span><span>0 trip starts</span></div>'];
+  for(let i=0;i<breaks.length+1;i++){
+    const lo = i===0 ? 0 : breaks[i-1];
+    const hi = i<breaks.length ? breaks[i] : max;
+    rows.push('<div class="row"><span class="swatch" style="background:'+SC_RAMP[i]+';color:'+SC_RAMP[i]+'"></span><span>'
+      + (hi <= 0.0001 ? '0' : fmtDensity(lo)+' – '+fmtDensity(hi)) + '</span></div>');
+  }
+  el.innerHTML = rows.join('');
+}
+
+/* ============================================================
+   CHARTS
+   ============================================================ */
+function initCharts(){
+  Chart.defaults.color = '#8fa3bb';
+  Chart.defaults.font.family = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+  Chart.defaults.font.size = 10;
+
+  charts.hour = new Chart(document.getElementById('chartHour'), {
+    type:'line',
+    data:{
+      labels: Array.from({length:24},(_,i)=>String(i).padStart(2,'0')),
+      datasets: Object.keys(GROUPS).map(k=>({
+        label: GROUPS[k].short, data: new Array(24).fill(0),
+        borderColor: GROUPS[k].color, backgroundColor: GROUPS[k].color+'22',
+        borderWidth: 1.8, pointRadius: 0, tension: .38, fill: true
+      }))
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false, animation:{duration:280},
+      plugins:{ legend:{display:true, labels:{boxWidth:8, boxHeight:8, usePointStyle:true, pointStyle:'circle', padding:10}} },
+      scales:{
+        x:{ grid:{display:false}, ticks:{ maxTicksLimit:8 } },
+        y:{ grid:{ color:'rgba(255,255,255,.06)' }, beginAtZero:true, ticks:{maxTicksLimit:4} }
+      }
+    }
+  });
+
+  charts.dist = new Chart(document.getElementById('chartDist'), {
+    type:'bar',
+    data:{
+      labels:['<2','2–4','4–7','7–10','10–15','15+'],
+      datasets: Object.keys(GROUPS).map(k=>({
+        label: GROUPS[k].short, data: new Array(6).fill(0),
+        backgroundColor: GROUPS[k].color+'cc', borderRadius:3, borderSkipped:false
+      }))
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false, animation:{duration:280},
+      plugins:{ legend:{display:true, labels:{boxWidth:8, boxHeight:8, usePointStyle:true, pointStyle:'rectRounded', padding:10}} },
+      scales:{
+        x:{ stacked:true, grid:{display:false}, ticks:{font:{size:9}} },
+        y:{ stacked:true, grid:{ color:'rgba(255,255,255,.06)' }, beginAtZero:true, ticks:{maxTicksLimit:4} }
+      }
+    }
+  });
+}
+
+function renderCharts(){
+  const byHour = { baseline:new Array(24).fill(0), control:new Array(24).fill(0), electric:new Array(24).fill(0) };
+  const byDist = { baseline:new Array(6).fill(0), control:new Array(6).fill(0), electric:new Array(6).fill(0) };
+  for(const t of filteredTrips){
+    byHour[t.group][t.hour]++;
+    const i = t.dist<2?0 : t.dist<4?1 : t.dist<7?2 : t.dist<10?3 : t.dist<15?4 : 5;
+    byDist[t.group][i]++;
+  }
+  charts.hour.data.datasets.forEach(ds=>{
+    const key = Object.keys(GROUPS).find(k=>GROUPS[k].short===ds.label);
+    ds.data = byHour[key];
+    ds.hidden = !state.groups[key];
+  });
+  charts.dist.data.datasets.forEach(ds=>{
+    const key = Object.keys(GROUPS).find(k=>GROUPS[k].short===ds.label);
+    ds.data = byDist[key];
+    ds.hidden = !state.groups[key];
+  });
+  charts.hour.update('none');
+  charts.dist.update('none');
+}
+
+/* ============================================================
+   UI BUILD
+   ============================================================ */
+function buildGroupFilters(){
+  const box = document.getElementById('groupFilters');
+  box.innerHTML = '';
+  Object.entries(GROUPS).forEach(([k,g])=>{
+    const row = document.createElement('label');
+    row.className = 'grp' + (state.groups[k] ? '' : ' off');
+    row.innerHTML =
+      '<input type="checkbox" '+(state.groups[k]?'checked':'')+' data-group="'+k+'" />'
+      + '<span class="swatch" style="background:'+g.color+';color:'+g.color+'"></span>'
+      + '<span class="name">'+g.label+'</span>'
+      + '<span class="cnt" id="cnt-'+k+'">'+fmt(DATA[k].length)+'</span>';
+    box.appendChild(row);
+  });
+  box.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+    cb.addEventListener('change', e=>{
+      const k = e.target.dataset.group;
+      state.groups[k] = e.target.checked;
+      e.target.closest('.grp').classList.toggle('off', !e.target.checked);
+      refresh();
+    });
+  });
+}
+
+function updateCounts(){
+  Object.keys(GROUPS).forEach(k=>{
+    const el = document.getElementById('cnt-'+k);
+    if(!el) return;
+    const total = DATA[k].length;
+    el.textContent = fmt(total) + (GROUPS[k].isDemo ? ' demo' : '');
+  });
+}
+
+function buildLayerToggles(){
+  const defs = [
+    ['subcounties','Sub-counties · ride density'],
+    ['heat','Trip density heatmap'],
+    ['flows','Origin → destination flows'],
+    ['origins','Trip origins (clustered)'],
+    ['dests','Trip destinations (clustered)'],
+    ['grid','Hotspot grid'],
+    ['labels','Place labels']
+  ];
+  const box = document.getElementById('layerToggles');
+  box.innerHTML = defs.map(([id,label])=>
+    '<label class="lyr'+(state.layers[id]?' on':'')+'"><input type="checkbox" data-layer="'+id+'" '+(state.layers[id]?'checked':'')+'/>'
+    + '<span class="pill"></span><span>'+label+'</span></label>'
+  ).join('');
+  box.querySelectorAll('input').forEach(cb=>{
+    cb.addEventListener('change', e=>{
+      const id = e.target.dataset.layer;
+      state.layers[id] = e.target.checked;
+      e.target.closest('.lyr').classList.toggle('on', e.target.checked);
+      renderLayers();
+    });
+  });
+}
+
+/* basemap switch */
+const baseControl = L.control({position:'bottomright'});
+baseControl.onAdd = function(){
+  const div = L.DomUtil.create('div','leaflet-bar');
+  div.style.cssText = 'display:flex;flex-direction:column;gap:0;margin-bottom:10px';
+  const defs = [['dark','◐'],['streets','◑'],['satellite','▣'],['light','◯']];
+  defs.forEach(([k,icon])=>{
+    const a = L.DomUtil.create('a','',div);
+    a.href='#'; a.innerHTML=icon; a.title = k;
+    a.style.cssText='width:30px;height:30px;line-height:30px;text-align:center;font-size:14px;color:#9fb6cf;cursor:pointer';
+    a.onclick = e=>{
+      e.preventDefault();
+      Object.values(BASEMAPS).forEach(b=>map.removeLayer(b));
+      BASEMAPS[k].addTo(map);
+      defs.forEach(([kk])=>{});
+      map.eachLayer(l=>{ if(l instanceof L.TileLayer) l.bringToBack(); });
+      toast(k.charAt(0).toUpperCase()+k.slice(1)+' basemap');
+    };
+  });
+  return div;
+};
+baseControl.addTo(map);
+
+/* ============================================================
+   REFRESH PIPELINE
+   ============================================================ */
+let _raf = null;
+function refreshSoon(){
+  if(_raf) return;
+  _raf = requestAnimationFrame(()=>{ _raf = null; refresh(); });
+}
+function refresh(){
+  computeFiltered();
+  renderLayers();
+  renderStats();
+  renderCharts();
+  updateCounts();
+}
+
+/* ============================================================
+   EVENTS
+   ============================================================ */
+function wireInputs(){
+  const hourMin = document.getElementById('hourMin');
+  const hourMax = document.getElementById('hourMax');
+  const distMax = document.getElementById('distMax');
+
+  function hours(){
+    let a = +hourMin.value, b = +hourMax.value;
+    if(a > b){ if(document.activeElement === hourMin){ b = a; hourMax.value = a; } else { a = b; hourMin.value = b; } }
+    state.hourMin = a; state.hourMax = b;
+    document.getElementById('hourMinVal').textContent = String(a).padStart(2,'0')+':00';
+    document.getElementById('hourMaxVal').textContent = String(b).padStart(2,'0')+':00';
+    refreshSoon();
+  }
+  hourMin.addEventListener('input', hours);
+  hourMax.addEventListener('input', hours);
+
+  distMax.addEventListener('input', ()=>{
+    state.distMax = +distMax.value;
+    document.getElementById('distVal').textContent = distMax.value+' km';
+    refreshSoon();
+  });
+}
+
+document.getElementById('panelToggle').addEventListener('click', ()=>{
+  document.getElementById('panel').classList.toggle('hidden');
+  setTimeout(()=>map.invalidateSize(), 300);
+});
+
+map.on('mousemove', e=>{
+  document.getElementById('coords').textContent =
+    e.latlng.lat.toFixed(4)+'° N, '+e.latlng.lng.toFixed(4)+'° E';
+});
+map.on('mouseout', ()=>{ document.getElementById('coords').textContent = '—'; });
+
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h);
+  t._h = setTimeout(()=>t.classList.remove('show'), 2600);
+}
+
+/* ============================================================
+   CSV IMPORT (real trip files)
+   ============================================================ */
+function detectGroup(filename){
+  const f = filename.toLowerCase();
+  if(f.includes('electric') || f.includes('treatment')) return 'electric';
+  if(f.includes('control')) return 'control';
+  if(f.includes('baseline')) return 'baseline';
+  return 'baseline';
+}
+
+function num(v){ const n = parseFloat(v); return isFinite(n) ? n : null; }
+
+function field(o, names){
+  for(const n of names){
+    const v = o[n];
+    if(v !== undefined && v !== null && String(v).trim() !== '') return v;
+  }
+  return null;
+}
+
+function importFiles(files){
+  const list = Array.from(files).filter(f=>/\.(csv|txt)$/i.test(f.name));
+  if(!list.length){ toast('Choose the .csv trip files'); return; }
+
+  list.forEach(file=>{
+    const key = detectGroup(file.name);
+    Papa.parse(file, {
+      header:true,
+      skipEmptyLines:true,
+      dynamicTyping:false,
+      complete: res=>{
+        const raw = res.data.filter(r=>r && typeof r === 'object' && Object.keys(r).length);
+        if(!raw.length){ toast(file.name+' looks empty'); return; }
+
+        /* normalise headers, then check it is really trip-level GPS data */
+        const keys = Object.keys(raw[0]).map(k=>k.trim().toLowerCase());
+        const hasCoords = keys.includes('start_lat')
+          && (keys.includes('start_lon') || keys.includes('start_lng') || keys.includes('start_longitude'));
+        if(!hasCoords){
+          const looksDaily = /daily/i.test(file.name)
+            || keys.includes('revenue_kes') || keys.includes('fuel_cost_kes') || keys.includes('kwh_charging');
+          toast(looksDaily
+            ? file.name + ' → daily summary, no GPS. Use the *trip-data.csv files for the map.'
+            : file.name + ' → no start_lat / start_lon columns found.');
+          return;
+        }
+
+        const rows = [];
+        let skipped = 0, noEnd = 0;
+        for(const rawRow of raw){
+          const r = {};
+          for(const k in rawRow) r[k.trim().toLowerCase()] = rawRow[k];
+
+          const sLat = num(field(r,['start_lat','start_latitude']));
+          const sLon = num(field(r,['start_lon','start_lng','start_longitude']));
+          if(sLat==null || sLon==null){ skipped++; continue; }
+
+          const eLat = num(field(r,['end_lat','end_latitude']));
+          const eLon = num(field(r,['end_lon','end_longitude']));
+          const hasEnd = eLat!=null && eLon!=null;
+          if(!hasEnd) noEnd++;
+
+          const dist = num(field(r,['distance_km']));
+          const dur = num(field(r,['duration_min']));
+          const hh = parseInt(String(field(r,['start_time']) || '').slice(0,2), 10);
+
+          rows.push({
+            group: key,
+            rider: field(r,['user_id','rider_id']) || '—',
+            date: field(r,['start_date','date']) || '',
+            hour: isFinite(hh) ? Math.min(23, Math.max(0,hh)) : 12,
+            dist: dist!=null ? dist : haversine([sLat,sLon],[hasEnd?eLat:sLat, hasEnd?eLon:sLon]),
+            dur: dur!=null ? dur : 0,
+            idle: num(field(r,['idle_time_min'])) || 0,
+            moving: num(field(r,['avg_moving_speed_kmh','avg_speed_kmh'])) || 0,
+            maxSpd: num(field(r,['max_speed_kmh'])) || 0,
+            cost: null,
+            energy: null,
+            o:[sLat,sLon],
+            d: hasEnd ? [eLat,eLon] : [sLat,sLon],
+            origin:null
+          });
+        }
+
+        if(!rows.length){ toast(file.name+' → no rows with usable coordinates'); return; }
+
+        labelTrips(rows);
+        DATA[key] = rows;
+        GROUPS[key].isDemo = false;
+        usingDemo = false;
+
+        toast(GROUPS[key].short + ': ' + fmt(rows.length) + ' trips loaded'
+          + (skipped ? ' · ' + fmt(skipped) + ' skipped (no start coords)' : '')
+          + (noEnd ? ' · ' + fmt(noEnd) + ' without end coords' : ''));
+
+        buildGroupFilters();
+        refresh();
+        updateStatus();
+        fitToData();
+      },
+      error: ()=>{ toast('Could not read '+file.name); }
+    });
+  });
+}
+
+function updateStatus(){
+  const el = document.getElementById('dataStatus');
+  if(!el) return;
+  el.innerHTML = Object.keys(GROUPS).map(k=>
+    '<span style="color:'+GROUPS[k].color+'">■</span> ' + GROUPS[k].short + ' — '
+    + (GROUPS[k].isDemo ? 'demo data' : fmt(DATA[k].length) + ' imported trips')
+  ).join('<br>');
+}
+
+function fitToData(){
+  const b = L.latLngBounds([]);
+  let n = 0;
+  for(const key in DATA){
+    const arr = DATA[key];
+    const step = Math.max(1, Math.floor(arr.length/4000));
+    for(let i=0;i<arr.length;i+=step){ b.extend(arr[i].o); n++; }
+  }
+  if(n) map.fitBounds(b.pad(0.06), {maxZoom:13, animate:true});
+}
+
+document.getElementById('fileInput').addEventListener('change', e=>{
+  importFiles(e.target.files);
+  e.target.value = '';
+});
+
+/* drag & drop */
+['dragenter','dragover'].forEach(ev=>
+  document.addEventListener(ev, e=>{ e.preventDefault(); document.body.style.outline='1px dashed #7dd3fc'; document.body.style.outlineOffset='-6px'; })
+);
+['dragleave','drop'].forEach(ev=>
+  document.addEventListener(ev, e=>{ e.preventDefault(); document.body.style.outline='none'; })
+);
+document.addEventListener('drop', e=>{
+  if(e.dataTransfer && e.dataTransfer.files.length){ importFiles(e.dataTransfer.files); }
+});
+
+document.getElementById('btnReset').addEventListener('click', ()=>{
+  buildDemo();
+  buildGroupFilters();
+  refresh();
+  updateStatus();
+  fitToData();
+  toast('Demo dataset rebuilt');
+});
+
+/* ============================================================
+   BOOT
+   ============================================================ */
+buildDemo();
+buildGroupFilters();
+buildLayerToggles();
+wireInputs();
+initCharts();
+refresh();
+updateStatus();
+
+/* narrow screens: start with the panel closed and the legend compact */
+if(window.innerWidth < 900){
+  document.getElementById('panel').classList.add('hidden');
+  document.getElementById('legend').classList.add('collapsed');
+}
+
+document.getElementById('legToggle').addEventListener('click', ()=>{
+  document.getElementById('legend').classList.toggle('collapsed');
+});
+
+/* intro fly-in */
+map.setView([-1.30, 36.80], 11, {animate:false});
+setTimeout(()=>map.flyTo([-1.287, 36.835], 12.4, {duration:1.6}), 350);
+</script>
+</body>
+</html>
